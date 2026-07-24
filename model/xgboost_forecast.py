@@ -457,6 +457,53 @@ for target in TARGETS:
 print()
 
 # ────────────────────────────────────────────────────────────────────
+# 8b. Derive bottom-line income from the four forecasted components
+#     The dataset has no income-tax-provision line, so Net Income is
+#     DERIVED, not directly modeled:
+#       1. Pretax Income = Net Sales - Cost of Sales - Op Ex + Other Income
+#       2. Net Income    = Pretax Income x (1 - effective tax rate)
+#     The effective tax rate is NOT forecasted by XGBoost — it is the
+#     trailing 3-quarter average Apple actually reported (FY25 Q1-Q3:
+#     14.7%, 15.5%, 16.4%, per 10-Q filings), used as a known/assumed
+#     input. This mirrors how effective tax rate is typically treated
+#     as an exogenous assumption in bottom-up equity-research models,
+#     since it is driven by discrete items (foreign mix, credits, one-
+#     time charges) rather than the revenue/cost dynamics XGBoost is
+#     built to capture.
+# ────────────────────────────────────────────────────────────────────
+TRAILING_TAX_RATES = [0.147, 0.155, 0.164]   # AAPL FY25 Q1, Q2, Q3 (10-Q filings)
+ASSUMED_TAX_RATE = sum(TRAILING_TAX_RATES) / len(TRAILING_TAX_RATES)
+ACTUAL_NET_INCOME_Q4_2025 = 27_466.0          # AAPL FY25 Q4 10-Q, reported
+
+pred_pretax_income = (
+    predictions["Total_Net_Sales"]
+    - predictions["Total_Cost_of_Sales"]
+    - predictions["Total_Operating_Expenses"]
+    + predictions["Other_Income"]
+)
+actual_pretax_income = (
+    test_df["Total_Net_Sales"].values[0]
+    - test_df["Total_Cost_of_Sales"].values[0]
+    - test_df["Total_Operating_Expenses"].values[0]
+    + test_df["Other_Income"].values[0]
+)
+pred_net_income = pred_pretax_income * (1 - ASSUMED_TAX_RATE)
+
+pretax_err_pct = (pred_pretax_income - actual_pretax_income) / actual_pretax_income * 100
+ni_err_pct = (pred_net_income - ACTUAL_NET_INCOME_Q4_2025) / ACTUAL_NET_INCOME_Q4_2025 * 100
+
+print("─" * 72)
+print("DERIVED BOTTOM LINE  (sum of forecasted components)")
+print("─" * 72)
+print(f"  {'Pretax Income':30s}  Predicted: {pred_pretax_income:>12,.1f}   "
+      f"Actual: {actual_pretax_income:>12,.1f}   Error: {pretax_err_pct:+.2f}%   "
+      f"Accuracy: {100 - abs(pretax_err_pct):.2f}%")
+print(f"  {'Net Income (tax=' + f'{ASSUMED_TAX_RATE:.1%})':30s}  Predicted: {pred_net_income:>12,.1f}   "
+      f"Actual: {ACTUAL_NET_INCOME_Q4_2025:>12,.1f}   Error: {ni_err_pct:+.2f}%   "
+      f"Accuracy: {100 - abs(ni_err_pct):.2f}%")
+print()
+
+# ────────────────────────────────────────────────────────────────────
 # 9. Visualization — Predicted vs Actual bar chart (2025-Q4)
 # ────────────────────────────────────────────────────────────────────
 bar_labels  = [t.replace("_", " ") for t in TARGETS]
